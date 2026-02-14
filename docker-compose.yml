@@ -1,0 +1,76 @@
+# ============================================
+# DOCKER COMPOSE CONFIGURATION
+# ============================================
+# This file orchestrates multiple containers (PostgreSQL + API)
+# Run with: docker-compose up --build
+
+version: '3.8'
+
+services:
+  # ==========================================
+  # POSTGRESQL DATABASE SERVICE
+  # ==========================================
+  postgres:
+    image: postgres:15  # Official PostgreSQL image
+    container_name: weather-postgres
+    
+    # Environment variables to configure PostgreSQL
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: weatherdb
+    
+    # Volume for data persistence
+    # Data is stored on your computer, survives container restarts!
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    
+    # Expose PostgreSQL port (for debugging, optional)
+    ports:
+      - "5432:5432"
+    
+    # Health check: Is PostgreSQL ready to accept connections?
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d weatherdb"]
+      interval: 5s      # Check every 5 seconds
+      timeout: 5s       # Wait max 5 seconds for response
+      retries: 5        # Try 5 times before marking as unhealthy
+      start_period: 10s # Wait 10s before starting checks
+
+  # ==========================================
+  # FASTAPI APPLICATION SERVICE
+  # ==========================================
+  api:
+    build: .  # Build from Dockerfile in current directory
+    container_name: weather-api
+    
+    # Environment variables for our app
+    environment:
+      # Database URL - 'postgres' is the service name (Docker's internal DNS)
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/weatherdb
+    
+    # Expose our API on port 8000
+    ports:
+      - "8000:8000"
+    
+    # IMPORTANT: Wait for PostgreSQL to be healthy before starting
+    # This prevents "connection refused" errors on startup
+    depends_on:
+      postgres:
+        condition: service_healthy
+    
+    # Health check for the API
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+# ============================================
+# VOLUMES
+# ============================================
+# Named volumes persist data even when containers are removed
+volumes:
+  postgres_data:
+    driver: local
